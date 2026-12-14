@@ -38,6 +38,7 @@ describe("Setup CI shell integration", () => {
           writeInformation: () => {},
           emptyLine: () => {},
           writeError: () => {},
+          writeWarning: () => {},
         },
       },
     });
@@ -146,6 +147,51 @@ describe("Setup CI shell integration", () => {
       // Verify Unix shims were NOT created
       const unixNpmShim = path.join(mockShimsDir, "npm");
       assert.ok(!fs.existsSync(unixNpmShim), "Unix npm shim should not exist on Windows");
+    });
+
+    describe("BASH_ENV handling", () => {
+      const envKeys = ["BASH_ENV", "GITHUB_PATH", "TF_BUILD"];
+      let savedEnv;
+
+      beforeEach(() => {
+        savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+        envKeys.forEach((k) => delete process.env[k]);
+      });
+
+      afterEach(() => {
+        envKeys.forEach((k) => {
+          if (savedEnv[k] === undefined) delete process.env[k];
+          else process.env[k] = savedEnv[k];
+        });
+      });
+
+      it("should not fail when GITHUB_PATH is handled and BASH_ENV cannot be written", async () => {
+        const githubPath = path.join(mockHomeDir, "github_path");
+        fs.mkdirSync(mockHomeDir, { recursive: true });
+        fs.writeFileSync(githubPath, "");
+        process.env.GITHUB_PATH = githubPath;
+        process.env.BASH_ENV = path.join(mockHomeDir, "missing-dir", "bash_env");
+
+        await setupCi();
+
+        assert.ok(fs.readFileSync(githubPath, "utf-8").includes(mockShimsDir));
+      });
+
+      it("should still fail when BASH_ENV is the only CI mechanism and cannot be written", async () => {
+        process.env.BASH_ENV = path.join(mockHomeDir, "missing-dir", "bash_env");
+
+        await assert.rejects(setupCi(), { code: "ENOENT" });
+      });
+
+      it("should append to BASH_ENV when it is writable", async () => {
+        fs.mkdirSync(mockHomeDir, { recursive: true });
+        const bashEnv = path.join(mockHomeDir, "bash_env");
+        process.env.BASH_ENV = bashEnv;
+
+        await setupCi();
+
+        assert.ok(fs.readFileSync(bashEnv, "utf-8").includes(`export PATH="${mockShimsDir}`));
+      });
     });
   });
 });

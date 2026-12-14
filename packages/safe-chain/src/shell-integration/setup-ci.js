@@ -142,8 +142,19 @@ function modifyPathForCi(shimsDir, binDir) {
     // In CircleCI, persisting PATH across steps is done by appending shell exports
     // to the file referenced by BASH_ENV. CircleCI sources this file for 'run' each step.
     const exportLine = `export PATH="${shimsDir}:${binDir}:$PATH"` + os.EOL;
-    fs.appendFileSync(process.env.BASH_ENV, exportLine, "utf-8");
-    ui.writeInformation(`Added shims directory to BASH_ENV for CircleCI.`);
+    try {
+      fs.appendFileSync(process.env.BASH_ENV, exportLine, "utf-8");
+      ui.writeInformation(`Added shims directory to BASH_ENV for CircleCI.`);
+    } catch (error) {
+      // Other runners (e.g. Blacksmith) set BASH_ENV to a path that may not exist.
+      // That is only fatal when no other CI mechanism above persisted the PATH.
+      if (!process.env.GITHUB_PATH && !process.env.TF_BUILD) {
+        throw error;
+      }
+      ui.writeWarning(
+        `Could not write to BASH_ENV (${process.env.BASH_ENV}): ${error.message}`
+      );
+    }
   }
 }
 
